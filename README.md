@@ -2,27 +2,30 @@
 
 Sensu Go check verifying that the system clock is synchronised by [chrony](https://chrony-project.org/).
 
-Reads `chronyc -c tracking` (CSV output, fixed fields). Static Go binary (no CGO, no Ruby runtime): one asset for every Linux distribution, `amd64` only.
+Reads `chronyc -c tracking` and `chronyc -c sources` (CSV output, fixed fields). Static Go binary (no CGO, no Ruby runtime): one asset for every Linux distribution, `amd64` only.
 
 ## Behavior
 
 | Situation | State |
 |---|---|
 | Synchronised, offset and last update within thresholds | OK |
-| System clock off by `--warn-offset` ms or more (default 50) | WARNING |
-| System clock off by `--crit-offset` ms or more (default 100) | CRITICAL |
-| Last clock update `--warn-age` seconds old or more (default 3600) | WARNING |
-| Last clock update `--crit-age` seconds old or more (default 14400) | CRITICAL |
+| System clock off by `--warn-offset` ms or more (default 50), from NTP time or from the source of the last sync | WARNING |
+| System clock off by `--crit-offset` ms or more (default 100), from NTP time or from the source of the last sync | CRITICAL |
+| Last sync `--warn-age` seconds old or more (default 3600) | WARNING |
+| Last sync `--crit-age` seconds old or more (default 14400) | CRITICAL |
 | Clock not synchronised (`Leap status: Not synchronised`) | CRITICAL |
 | chronyd stopped or not answering | CRITICAL |
 | Invalid argument, `chronyc` not found, unreadable output | UNKNOWN |
 
 - The offset is the current offset of the system clock from NTP time (`System time` in `chronyc tracking`), slow or fast.
-- The age of the last update catches NTP servers becoming unreachable: chrony then keeps reporting a synchronised clock (free-running on its last estimate) and only the reference time stops moving.
+- The age of the last sync catches NTP servers becoming unreachable: chrony then keeps reporting a synchronised clock (free-running on its last estimate) and only the reference time stops moving.
+- The last sync is the freshest of the last clock update (`Ref time` in `chronyc tracking`) and the last good sample of a source selected (`*`) or combined with it (`+`) in `chronyc sources`. chrony updates the clock only on a sample of the selected source, which can stay selected for hours after its last good sample (samples rejected because of a high network delay): the combined sources then still show reachable NTP servers.
+- When that sample is fresher than the last clock update, the offset of the system clock from its source (adjusted offset in `chronyc sources`) is checked against the same thresholds: the clock is not updated meanwhile, it can drift while `System time` does not show it.
 - The worst state wins; the output always shows the source, stratum, offset and age:
 
 ```
 check-chrony OK: synchronised to 192.0.2.10 (stratum 2), offset 0.012ms slow, last sync 1m4s ago
+check-chrony OK: synchronised to 192.0.2.10 (stratum 2), offset 3.198ms fast, last sync 9m10s ago with 192.0.2.20, offset 1.659ms fast
 check-chrony CRITICAL: synchronised to 192.0.2.10 (stratum 2), offset 150.040ms slow (critical >= 100ms), last sync 2s ago
 check-chrony CRITICAL: clock not synchronised (no usable NTP source)
 check-chrony CRITICAL: chronyc tracking failed: 506 Cannot talk to daemon
@@ -36,8 +39,8 @@ check-chrony [flags]
   -c, --chronyc-cmd string   Path to the chronyc binary (default "chronyc")
       --warn-offset float    Warning if the system clock is off by this many milliseconds or more (default 50)
       --crit-offset float    Critical if the system clock is off by this many milliseconds or more (default 100)
-      --warn-age int         Warning if the last clock update is this many seconds old or more (default 3600)
-      --crit-age int         Critical if the last clock update is this many seconds old or more (default 14400)
+      --warn-age int         Warning if the last sync is this many seconds old or more (default 3600)
+      --crit-age int         Critical if the last sync is this many seconds old or more (default 14400)
       --timeout int          chronyc timeout in seconds (default 10)
 ```
 
@@ -50,7 +53,7 @@ Every option can also be set with an environment variable:
 | `--warn-age` / `--crit-age` | `CHECK_CHRONY_WARN_AGE` / `CHECK_CHRONY_CRIT_AGE` | `chrony_warn_age` / `chrony_crit_age` |
 | `--timeout` | `CHECK_CHRONY_TIMEOUT` | `chrony_timeout` |
 
-The Sensu agent does not need to run as root: `chronyc tracking` is answered to any local user (UDP 127.0.0.1:323, chrony default `cmdallow`).
+The Sensu agent does not need to run as root: `chronyc tracking` and `chronyc sources` are answered to any local user (UDP 127.0.0.1:323, chrony default `cmdallow`).
 
 ## Check definition
 
