@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.1] - 2026-12-20
 
 ### Fixed
 - False WARNING / CRITICAL on the age of the last sync while the selected source has had no good sample for hours (samples rejected for a high delay) and the combined sources keep answering: the freshest sample of a selected or combined source (`chronyc -c sources`) now counts as well as the last clock update, and the offset of the clock from that source is checked against `--warn-offset` / `--crit-offset`.
